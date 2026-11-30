@@ -3,6 +3,8 @@
 
 The targets file is the TSV/TSV.GZ summary produced by ``parse_genes_pkl.py``.
 This is a deterministic model round trip, not a test with Poisson-sampled counts.
+run
+python -m test_pipeline.scripts.test_four_allele_roundtrip
 """
 
 from __future__ import annotations
@@ -40,6 +42,9 @@ def parse_nonsyn_alt_bases(value: object) -> str:
 
 
 def parse_args() -> argparse.Namespace:
+    '''gene name is needed for the number of each 4 alelle configuration
+    s is the test I am interested in 
+    '''
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--targets",
@@ -47,8 +52,8 @@ def parse_args() -> argparse.Namespace:
         default=Path("files/four_allele_site_summary.tsv.gz"),
         help="parsed site summary TSV/TSV.GZ from parse_genes_pkl.py",
     )
-    parser.add_argument("--gene", help="gene name in the parsed site summary")
-    parser.add_argument("--selection", "-s", type=float, required=True)
+    parser.add_argument("--gene", help="gene name in the parsed site summary",default='ENSG00000000460.17')
+    parser.add_argument("--selection", "-s", type=float, default=-5e-6)
     parser.add_argument("--population-size", "-N", type=int, default=200000)
     parser.add_argument(
         "--mutation-matrix",
@@ -134,10 +139,11 @@ def main() -> None:
         nonsyn_sites=nonsyn_sites,
         nobs=0.0,
     )
-
+    print(f'calculating expectation without selection')
     neutral_expected = operations._expected_four_allele_nonsyn(
         gene, scale=1.0, selection=0.0
     )
+    print(f'calculating expectation with selection {args.selection}')
     selected_expected = operations._expected_four_allele_nonsyn(
         gene, scale=1.0, selection=args.selection
     )
@@ -152,6 +158,7 @@ def main() -> None:
 
     #framework to test selection inference recovery 
     gene.nobs = selected_expected
+    print('running selection inference')
     recovered = operations.get_selection(gene, neutral_expected)
     print(f"gene: {args.gene}")
     print(f"population_size: {args.population_size}")

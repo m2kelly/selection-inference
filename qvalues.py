@@ -31,7 +31,7 @@ from joblib import Parallel, delayed
 def export_analyzed_gene(gene, output_file='analyzed_genes.csv'):
     line = '\t'.join([gene.gene_name, str(gene.expected_selection), str(gene.max_possible_highest_selection), str(gene.min_possible_highest_selection),
                       str(gene.expected_n), str(gene.lowest_n), str(gene.highest_n), str(gene.nobs)])
-
+    print(f'exporting {line} to {output_file}')
     with open(output_file, 'a') as f:
         f.write(line + '\n')
 
@@ -90,7 +90,9 @@ def compute_nonsense_selection(
             nonsyn_sites=nonsense_sites_by_gene.get(gene_name),
         )
         try:
-            return so.run_analysis(gene)
+            analyzed_gene=so.run_analysis(gene)
+            export_analyzed_gene(analyzed_gene)
+            return analyzed_gene    
         except Exception as error:
             sys.stderr.write(f"Skipping gene {gene_name}: {error}\n")
             return None
@@ -369,6 +371,8 @@ def compute_p_values(
                 if so:
                     try:
                         analyzed_gene = so.run_analysis(gene)
+                        print(f'analysed gene to be exported {analyzed_gene.gene_name}')
+                        export_analyzed_gene(analyzed_gene)
                     except Exception as error:
                         sys.stderr.write(
                             f"Skipping gene: {error}\n"
@@ -378,13 +382,13 @@ def compute_p_values(
                 #                      genes_df_dict[gene["gene"]], occs_df_dict[gene["gene"]], syn_ratio)+
                 #                      '\t'+str(gene['len']))
 
-            export_analyzed_gene(analyzed_gene)
+            
             return analyzed_gene
             #pvals.append([analyzed_gene.gene_name, m_pneg, k_pneg, m_ppos, k_ppos, pofx_given_s(0, sobs, L, ratm, 0), pofx_given_s(0, sobs, L, ratk, 0), mobs, kobs, sobs])
 
     analyzed_genes = Parallel(n_jobs=2, verbose=0)(delayed(analyze_gene)(gene) for gene in genes)
     
-    #export_analyzed_genes(analyzed_genes)
+    export_analyzed_genes(analyzed_genes)
 
     #sys.stderr.write("100% done.\n")
 
@@ -514,9 +518,14 @@ run_no		= 50					#	No. of simulation replicates used for computing FDR
 def compute_q_values(
     directory, outname, output_dir, occs_dfs, syn_target_dfs,
     population_size=None, nonsyn_sites_by_gene=None, nonsense_only=False,
+    plot_selection_trials=False,
 ):
     so = None
-    if population_size: so = SelectionOperations(population_size=population_size)
+    if population_size:
+        so = SelectionOperations(
+            population_size=population_size,
+            plot_selection_trials=plot_selection_trials,
+        )
 
     #shitty way to get the matrix
     #the matrix of any region, since we collapse all regions into one

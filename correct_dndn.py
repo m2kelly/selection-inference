@@ -18,6 +18,7 @@ from parse_genes_pkl import load_codon_table, summarize_genes
 
 def get_sig_genes(qvals_file, nonsense_only=False):
     qvals_df = pd.read_csv(qvals_file, sep='\t', index_col=0, skiprows=1)
+    sig_column='q_phi_k_neg' if nonsense_only else 'q_phi_neg'
     qvals_df_sig = qvals_df[qvals_df['q_phi_neg'] < 0.05]
     observed_column = 'k_obs' if nonsense_only else 'm_obs'
 
@@ -58,6 +59,10 @@ def parse_args():
         '--nonsense-only', action='store_true',
         help='run selection using only nonsense mutations and targets',
     )
+    parser.add_argument(
+        '--plot-selection-trials', action='store_true',
+        help='save per-gene plots of tested selection and expected counts',
+    )
     return parser.parse_args()
 
 if __name__ == '__main__':
@@ -85,11 +90,12 @@ if __name__ == '__main__':
         sub_matrix.to_csv('files/best_in_df_greedy.csv', sep='\t')
         '''
         
-    run_name = 'cactus'
-    episode = 'Anc4->hg38'
+    #run_name = 'cactus'
+    run_name='Anc3_Anc1'
+    episode = 'Anc1->Anc3'
     population_size = 200000
 
-    qvals_file = f'Output/{run_name}/{episode}/q_values_{run_name}.txt'
+    qvals_file = f'Output/cactus/{episode}/q_values_{run_name}.txt'
     sig_genes = get_sig_genes(qvals_file, nonsense_only=args.nonsense_only)
     try: analyzed_genes = pd.read_csv('analyzed_genes.csv', sep='\t', index_col=0).index
     except FileNotFoundError: analyzed_genes = []
@@ -152,5 +158,6 @@ if __name__ == '__main__':
         population_size,
         nonsyn_sites_by_gene,
         nonsense_only=args.nonsense_only,
+        plot_selection_trials=args.plot_selection_trials,
     )
     print(f'elabsed time = {time.time() - start}')

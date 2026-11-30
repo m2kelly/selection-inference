@@ -1,6 +1,7 @@
 import math
 import subprocess
 import time
+from pathlib import Path
 import cupy
 import pandas as pd
 import essentials as es
@@ -20,16 +21,50 @@ wfes_single = '/home/hossam26644/Documents/wfes/wfes2/bin/wfes_single'
 class SelectionOperations:
     #nonsyn max 0.0001
     #nonsense max 0.01
-    def __init__(self, selection_range=[0.0000001,0.001], generations=160000,
+    def __init__(self, selection_range=[0.000001,0.0001], generations=160000,
                  population_size=None, transition_matrix='files/transition_matrix.csv',
-                 syn_occs='files/occurences.csv'):
+                 syn_occs='files/occurences.csv', plot_selection_trials=False):
         self.selection_range = selection_range
         self.generations = generations
         self.population_size = population_size
         self.transition_matrix = transition_matrix
         self.syn_occs = syn_occs
+        self.plot_selection_trials = plot_selection_trials
+        self.plot_selection_trials = True
         self.predictor = Predictor()
         #self.predictor.self_train()
+
+    @staticmethod
+    def save_selection_trials_plot(
+        gene_name, selection_values, expected_values,
+        output_dir='selection_plots',
+    ):
+        trials = [
+            (selection, expected)
+            for selection, expected in zip(selection_values, expected_values)
+            if expected != 0 and np.isfinite(selection) and np.isfinite(expected) and expected<0.1
+        ]
+        if not trials:
+            return None
+
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        from matplotlib.figure import Figure
+
+        output_dir = Path(output_dir)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output_path = output_dir / f'{Path(gene_name).name}_selection_trials.png'
+        selections, expected_counts = zip(*sorted(trials))
+
+        figure = Figure()
+        FigureCanvasAgg(figure)
+        axis = figure.subplots()
+        axis.plot(selections, expected_counts, marker='o')
+        axis.set_xlabel('Tested selection coefficient (s)')
+        axis.set_ylabel('Expected nonsynonymous mutations (nexp)')
+        axis.set_title(gene_name)
+        figure.tight_layout()
+        figure.savefig(output_path)
+        return output_path
 
     def run_analysis(self, gene):
         ''' function added by Hossameldin Loay to compute the DNobs by DNexp for a given gene
@@ -568,36 +603,56 @@ class SelectionOperations:
             )
         scale = 10 ** scale_solution.x
 
+        
         print(f'{gene.gene_name} scale={scale}')
         
         lower, upper = self.selection_range
         if gene.nobs < nexp:
             lower, upper = -upper, -lower
 
-        tolerance=max((upper - lower) * 1e-5, 1e-8)
+        
+        tolerance=max((upper - lower) * 1e-8, 1e-14)
         #tolerance=max((upper - lower) * 1e-8, 1e-14)
 
+
+        #when n_obs =0 need to find the minimum s within a tolerance of n_exp =0
         if gene.nobs == 0:
+
+            #editing so tolerance for n_obs =0 is proportional to expected n with s=0
+            #to account for different gene lengths,background mutabilities         
+            n_expected_s_0 = self._expected_four_allele_nonsyn(gene, scale, 0.0)
+            tolerance=n_expected_s_0*1e-10
+    
 
             if tolerance <= 0:
                 raise ValueError("Tolerance must be positive")
+
+            tested_selections = []
+            tested_expected = []
 
             def expected_n(s):
                 try:
                     exp=self._expected_four_allele_nonsyn(gene, scale, s)
                     print(s,exp)
+                    if self.plot_selection_trials and exp != 0:
+                        tested_selections.append(s)
+                        tested_expected.append(exp)
                     return exp
                 except (ValueError, OverflowError):
                     return np.inf
 
             # Check neutrality first
             if expected_n(0.0) <= tolerance:
+                if self.plot_selection_trials:
+                    self.save_selection_trials_plot(
+                        gene.gene_name, tested_selections, tested_expected
+                    )
                 return 0.0
 
             # Find a finite expected value below tolerance
             # Search from strongest negative selection towards zero
-            s_values = np.logspace(lower, 0.0, 100)
-
+            s_values = np.linspace(lower, 0.0, 100)
+            s_values = -np.logspace(np.log10(abs(lower)),-10,100)
             strongest_valid_s = None
 
             for s in s_values:
@@ -620,6 +675,10 @@ class SelectionOperations:
                 xtol=1e-10,
             )
 
+            if self.plot_selection_trials:
+                self.save_selection_trials_plot(
+                    gene.gene_name, tested_selections, tested_expected
+                )
             return float(solution)
 
         #minimize error between n obs and E[n|s]
@@ -635,8 +694,13 @@ class SelectionOperations:
             except ValueError:
                 return np.inf
             print(f'{gene.gene_name}: selection = {selection}, expected = {expected}, obs = {gene.nobs}')
+            if self.plot_selection_trials and expected != 0:
+                tested_selections.append(selection)
+                tested_expected.append(expected)
             return abs(expected - gene.nobs)
 
+        tested_selections = []
+        tested_expected = []
         selection_solution = minimize_scalar(
             selection_error,
             bounds=(lower, upper),
@@ -646,6 +710,10 @@ class SelectionOperations:
         if not selection_solution.success or not np.isfinite(selection_solution.fun):
             raise RuntimeError(
                 f'Could not infer four-allele selection for {gene.gene_name}'
+            )
+        if self.plot_selection_trials:
+            self.save_selection_trials_plot(
+                gene.gene_name, tested_selections, tested_expected
             )
         return float(selection_solution.x)
     

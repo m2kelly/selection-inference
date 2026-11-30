@@ -6,9 +6,9 @@ from scipy.optimize import fsolve
 import numpy as np
 plt.rcParams.update({'font.size': 14})
 
-pd.set_option('display.float_format', '{:.2E}'.format)
+#pd.set_option('display.float_format', '{:.2E}'.format)
 dir='/home/dweghorngroup/selection_per_gene_4_allele_'
-results_file=f'{dir}/analyzed_genes_nonsyn.csv'
+results_file=f'{dir}/analyzed_genes.csv'
 gene_id_file=f'{dir}/maria_output/gene_name_id.csv'
 paml_id_file=f'{dir}/maria_output/idmapping_S2.tsv'
 shet_file=f'{dir}/maria_output/shet_Supplementary_Table_1.txt'
@@ -31,7 +31,9 @@ results_df['s']=results_df['s'].astype(float)
 #coparing with dn/ds and obs ubs
 qval_df = results_df.set_index('gene').join(qval_df,how='inner')
 qval_df.sort_values(by='s',inplace=True)
-qval_df=qval_df.join(data_prep_df[['l_n','l_s']],how='inner')
+qval_df=qval_df.join(data_prep_df[['l_n','l_s','l_k']],how='inner')
+
+print(qval_df[['s','l_s','l_k','n_exp','s_obs']].sort_values(by='s'))
 #but need to multiply by target sizes per genes!!! , 
 #s exp =2N mu l_s/2N (fixation prob=1/2N)
 #n exp = 2N mu l_n u
@@ -57,26 +59,28 @@ def find_niave_s(dnds):
 
 #qval_df['n/nexp']=qval_df.apply(lambda row: row['n_obs']/(0.000001*(row['l_n'])*dndn(row['s'])),axis=1)
 qval_df['n/nexp']=qval_df.apply(lambda row: dndn(row['s']),axis=1)
-qval_df['naive_s']=qval_df.apply(lambda row: find_niave_s(row['d(m+k)/ds']),axis=1)
+qval_df['naive_s']=qval_df.apply(lambda row: find_niave_s(row['dk/ds']),axis=1)
 
 #qval_df=qval_df[qval_df['s']>-0.00001]
 #cmap='gray'
-plt.scatter(qval_df['d(m+k)/ds'],abs(qval_df['s']),alpha=0.5,label='inferred s',cmap='gray')
-plt.scatter(qval_df['d(m+k)/ds'],abs(qval_df['naive_s']),color='red',label='no parallel/recurrent mutations',alpha=0.5)
-plt.xlabel('dn_obs/dn_exp')
+plt.scatter(qval_df['dk/ds'],abs(qval_df['s']),alpha=0.5,label='inferred s',cmap='gray')
+plt.scatter(qval_df['dk/ds'],abs(qval_df['naive_s']),color='red',label='no parallel/recurrent mutations',alpha=0.5)
+plt.xlabel('dk_obs/dn_exp')
 plt.ylabel('negative selection |s|')
 s_range=np.linspace(min(qval_df['s']),max(qval_df['s']),100)
 plt.plot(dndn(s_range),abs(s_range),label='no parallel/recurrent mutations',color='red')
 plt.axhline(y=2.5e-6,label='drift barrier')
 plt.legend()
-plt.savefig('s_dnds_no_parallel.png')
+plt.savefig('s_dnds_k=0.svg')
 
 plt.figure()
-plt.scatter(qval_df['s'],qval_df['n/nexp'],color='red',label='theory',alpha=0.3)
-plt.xlabel('s')
-plt.ylabel('dn/dnexp predicted')
+plt.scatter(qval_df['n_exp'],abs(qval_df['s']),alpha=0.5,label='inferred s',cmap='gray')
+plt.xlabel('k_exp cbase')
+plt.ylabel('negative selection |s|')
 plt.legend()
-plt.savefig('s_dnds_theoretical.png')
+plt.tight_layout()
+plt.savefig('s_k_exp_k=0.svg')
+
 
 gene_id_df=pd.read_csv(gene_id_file)
 results_df = qval_df.merge(gene_id_df,on='gene').set_index('gene_name')
@@ -85,15 +89,28 @@ results_df.sort_values(by='s',inplace=True)
 s_het_df=pd.read_csv(shet_file,sep='\t',index_col=0)
 s_het_df = s_het_df.join(results_df,how='inner')
 
+#plot shet s vs inferred k=0 s
+plt.figure()
+plt.scatter(s_het_df['s_het_drift'],abs(s_het_df['s']),alpha=0.5,label='inferred s',cmap='gray')
+#plt.scatter(s_het_df['s_het_drift'],abs(s_het_df['naive_s']),color='red',label='no parallel/recurrent mutations',alpha=0.5)
+plt.xlabel('shet s')
+plt.ylabel('negative selection |s| from dk/ds')
+s_range=np.linspace(min(s_het_df['s']),max(s_het_df['s']),100)
+#plt.plot(dndn(s_range),abs(s_range),label='no parallel/recurrent mutations',color='red')
+#plt.axhline(y=2.5e-6,label='drift barrier')
+plt.plot(abs(s_range),abs(s_range),label='y=x',color='black')
+plt.legend()
+plt.tight_layout()
+plt.savefig('s_shet_k=0.png')
 
 
 print(len(s_het_df))
 #print(s_het_df[['s','s_lower','s_upper','s_het_drift','d(m+k)/ds']])
 print(f'shet s spearman r {stats.spearmanr(s_het_df['s'],s_het_df['s_het_drift'])}')
-print('shet s pearson r ',stats.pearsonr(s_het_df['s'],s_het_df['s_het_drift']))
+print(f'shet s pearson r {stats.pearsonr(s_het_df['s'],s_het_df['s_het_drift'])}')
 # Print the Spearman correlation
 print('s_het vs dn/ds')
-print('shet dn/ds spearmanr',stats.spearmanr(s_het_df['s_het_drift'], s_het_df['d(m+k)/ds']))
+print('shet dn/ds spearmanr',stats.spearmanr(s_het_df['s_het_drift'], s_het_df['dk/ds']))
 
 
 #compare dk/ds and s shet
@@ -142,7 +159,7 @@ plt.ylabel('cbase dn/dnexp')
 plt.xlabel('paml dn/ds')
 plt.legend()
 plt.tight_layout()
-plt.savefig('paml_cbase.png')
+plt.savefig('paml_cbase_k=0.png')
 
 
 plt.figure()
@@ -154,7 +171,7 @@ plt.ylabel('|s|')
 plt.xlabel('paml dn/ds')
 plt.legend()
 plt.tight_layout()
-plt.savefig('paml_s.png')
+plt.savefig('paml_s_k=0.png')
 
 #hossam thesis results to compare 
 '''
